@@ -122,6 +122,34 @@ const esc    = s => String(s).replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&'
 
 let mainData = null;
 
+/* ---------- 비교 도구 ----------
+   칸(키)의 저장 순서는 의미가 없으므로, 재귀적으로 정렬한 뒤 비교한다.
+   JSON.stringify 를 그대로 쓰면 칸 순서가 다르면 내용이 같아도 다르다고 판정한다.
+   Firestore 는 칸을 이름순으로 정렬해 보관하므로, 메모리에 있던 원본과
+   저장 후 다시 읽은 사본은 칸 순서가 달라질 수 있다. */
+const canon = (v) => {
+  if (Array.isArray(v)) return v.map(canon);
+  if (v && typeof v === 'object') {
+    const o = {};
+    Object.keys(v).sort().forEach(k => { o[k] = canon(v[k]); });
+    return o;
+  }
+  return v;
+};
+const cj = (v) => JSON.stringify(canon(v));
+
+/* 값은 노출하지 않고 '모양'만 설명한다 (비밀번호 보호) */
+const shape = (v) => {
+  if (v === undefined) return '없음';
+  if (v === null) return 'null';
+  if (typeof v === 'string') return '문자열(' + v.length + '자)';
+  if (typeof v === 'number') return '숫자(' + v + ')';
+  if (typeof v === 'boolean') return '참거짓(' + v + ')';
+  if (Array.isArray(v)) return '배열(' + v.length + '개)';
+  return '객체(' + Object.keys(v).length + '칸)';
+};
+const SHOWABLE = { id:1, service:1 };   /* 이 두 칸만 실제 값을 표시 */
+
 /* ---------- 0. 로그인 ---------- */
 $('login').onclick = () => {
   const btn = $('login'); btn.disabled = true; say('authMsg','로그인 중…');
@@ -159,7 +187,9 @@ $('backup').onclick = async () => {
     say('out1','<span class="ok">백업 파일을 내려받았습니다.</span><pre>'+esc(counts)+'</pre>' +
         (n ? '<div style="font-size:13px;margin-top:8px">옮길 accounts 항목: <b>'+n+'개</b></div>'
            : '<div class="warn">main 에 accounts 가 없습니다. 이미 옮겼거나, 계정을 아직 하나도 저장하지 않은 상태입니다.</div>'));
-    done('c1'); enable('c2');
+    /* 검증(3)은 읽기만 하므로 복사를 다시 하지 않아도 바로 열어 둔다.
+       삭제(4)는 여전히 검증 통과 후에만 열린다. */
+    done('c1'); enable('c2'); enable('c3');
   } catch (e) {
     say('out1','<span class="bad">'+esc(e.message)+'</span>'); btn.disabled = false;
   }
@@ -173,8 +203,7 @@ $('copy').onclick = async () => {
     const cur = await privateRef.get();
     if (cur.exists) {
       const existing = cur.data().accounts;
-      if (Array.isArray(existing) && existing.length &&
-          JSON.stringify(existing) !== JSON.stringify(src)) {
+      if (Array.isArray(existing) && existing.length && cj(existing) !== cj(src)) {
         say('out2','<span class="bad">households/private 에 이미 다른 accounts 데이터가 있습니다.</span>' +
             '<div class="warn">덮어쓰지 않았습니다. 콘솔에서 households/private 를 직접 확인한 뒤 다시 시도하세요.</div>');
         btn.disabled = false; return;
@@ -193,31 +222,6 @@ $('copy').onclick = async () => {
 };
 
 /* ---------- 3. 검증 ---------- */
-/* 칸(키)의 저장 순서는 의미가 없으므로, 재귀적으로 정렬한 뒤 비교한다.
-   JSON.stringify 는 칸 순서가 다르면 내용이 같아도 다르다고 판정한다. */
-const canon = (v) => {
-  if (Array.isArray(v)) return v.map(canon);
-  if (v && typeof v === 'object') {
-    const o = {};
-    Object.keys(v).sort().forEach(k => { o[k] = canon(v[k]); });
-    return o;
-  }
-  return v;
-};
-const cj = (v) => JSON.stringify(canon(v));
-
-/* 값은 노출하지 않고 '모양'만 설명한다 (비밀번호 보호) */
-const shape = (v) => {
-  if (v === undefined) return '없음';
-  if (v === null) return 'null';
-  if (typeof v === 'string') return '문자열(' + v.length + '자)';
-  if (typeof v === 'number') return '숫자(' + v + ')';
-  if (typeof v === 'boolean') return '참거짓(' + v + ')';
-  if (Array.isArray(v)) return '배열(' + v.length + '개)';
-  return '객체(' + Object.keys(v).length + '칸)';
-};
-const SHOWABLE = { id:1, service:1 };   /* 이 두 칸만 실제 값을 표시 */
-
 $('verify').onclick = async () => {
   const btn = $('verify'); btn.disabled = true; say('out3','비교 중…');
   try {
