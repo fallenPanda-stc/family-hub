@@ -22,6 +22,37 @@ firebase.initializeApp({
   messagingSenderId: "437120438002",
   appId: "1:437120438002:web:52c2746b6553fafbe24a6b"
 });
+
+/* ---- offline, part 1: Firestore keeps its own copy of the data ----
+   enablePersistence must run before anything else touches Firestore, so it
+   sits here rather than in the component. synchronizeTabs lets several tabs
+   share the one local copy instead of the first tab winning.
+   It can fail for honest reasons (a browser missing IndexedDB features, a
+   private window). The app then behaves exactly as it did before: online only.
+   The promise is stored so the first read can wait for the decision. */
+window.__persistReady = firebase.firestore()
+  .enablePersistence({ synchronizeTabs: true })
+  .catch(function (e) {
+    console.warn('Offline data cache not enabled:', e && e.code);
+  });
+
+</script>
+<script>
+/* ---- offline, part 2: the service worker caches the app shell ----
+   Without it the page itself cannot load with no connection, however much
+   data Firestore has cached. Registered on load so it never delays paint.
+
+   This sits in a script block of its own on purpose. If the Firebase SDK
+   fails to load, the block above throws on its first line and everything
+   after it in that block is skipped — which would mean the one thing that
+   fixes a missing network never gets installed, precisely when it is needed. */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('./sw.js').catch(function (e) {
+      console.warn('Service worker not registered:', e);
+    });
+  });
+}
 </script>
 <script src="./support.js"></script>
 </head>
@@ -1069,7 +1100,14 @@ class Component extends DCLogic {
     };
 
     firebase.auth().onAuthStateChanged((user) => {
-      if (user) { raw({ userEmail: user.email }); this.__connect(); }
+      if (user) {
+        raw({ userEmail: user.email });
+        /* Attach the listeners only once the offline-cache decision is in, so
+           they read through the cache-backed instance. __persistReady already
+           has a catch, so this never rejects; Promise.resolve also covers the
+           case where the head script did not run. */
+        Promise.resolve(window.__persistReady).then(() => this.__connect());
+      }
       else {
         this.__disconnect();
         raw({ userEmail:'', events:[], transactions:[], accounts:[], todos:[], modal:null, form:{} });
