@@ -1016,36 +1016,56 @@ class Component extends DCLogic {
     this.setState({nextId: n});
     return 'x' + n;
   }
-  /* ================= FIREBASE SYNC =================
-     The household lives in one Firestore document, so every part of the
-     design keeps working exactly as it did locally. */
-  static get SYNC_KEYS(){ return ['events','categories','transactions','accounts','todos','nextId']; }
+
+  /* ================= FIRESTORE SYNC =================
+     The household is split across two documents so that read access can be
+     granted per document in the security rules:
+
+       households/main     calendar, budget and the id counter
+       households/private  the account directory, which holds readable
+                           passwords and account numbers
+
+     Each document has its own listener, its own debounce timer and its own
+     "last saved" snapshot, so a write to one never touches the other. */
+  static get SYNC_DOCS(){
+    return {
+      main:    ['events','categories','transactions','todos','nextId'],
+      private: ['accounts'],
+    };
+  }
 
   __initSync(){
-    const KEYS = Component.SYNC_KEYS;
+    const DOCS = Component.SYNC_DOCS;
     const raw = this.setState.bind(this);
     this.__raw = raw;
-    this.__applying = false;
-    this.__ready = false;
-    this.__lastSaved = null;
+    this.__applying = 0;          // a counter: two listeners can overlap
+    this.__sync = {};
+    Object.keys(DOCS).forEach(name => {
+      this.__sync[name] = { ref:null, unsub:null, ready:false, lastSaved:null, timer:null };
+    });
 
-    const snap = (st) => JSON.stringify(KEYS.reduce((o,k)=>{ o[k] = st[k]; return o; }, {}));
+    const snap = (name, st) =>
+      JSON.stringify(DOCS[name].reduce((o,k)=>{ o[k] = st[k]; return o; }, {}));
     this.__snap = snap;
 
     this.setState = (updater, cb) => raw(updater, () => { this.__push(); if (cb) cb(); });
 
     this.__push = () => {
-      if (this.__applying || !this.__ready || !this.__doc) return;
-      const cur = snap(this.state);
-      if (cur === this.__lastSaved) return;
-      this.__lastSaved = cur;
-      clearTimeout(this.__timer);
-      this.__timer = setTimeout(() => {
-        const payload = JSON.parse(cur);   // also strips undefined fields for Firestore
-        payload.updatedAt = new Date().toISOString();
-        payload.updatedBy = (firebase.auth().currentUser || {}).email || '';
-        this.__doc.set(payload).catch(e => console.error('Save failed:', e));
-      }, 400);
+      if (this.__applying) return;
+      Object.keys(DOCS).forEach(name => {
+        const d = this.__sync[name];
+        if (!d.ready || !d.ref) return;
+        const cur = snap(name, this.state);
+        if (cur === d.lastSaved) return;
+        d.lastSaved = cur;
+        clearTimeout(d.timer);
+        d.timer = setTimeout(() => {
+          const payload = JSON.parse(cur);   // also strips undefined, which Firestore rejects
+          payload.updatedAt = new Date().toISOString();
+          payload.updatedBy = (firebase.auth().currentUser || {}).email || '';
+          d.ref.set(payload).catch(e => console.error('Save failed (households/' + name + '):', e));
+        }, 400);
+      });
     };
 
     firebase.auth().onAuthStateChanged((user) => {
@@ -1058,41 +1078,46 @@ class Component extends DCLogic {
   }
 
   __connect(){
-    if (this.__unsub) return;
-    this.__doc = firebase.firestore().collection('households').doc('main');
-    this.__unsub = this.__doc.onSnapshot((d) => {
-      if (!d.exists) { this.__ready = true; this.__lastSaved = null; this.__push(); return; }
-      const data = d.data() || {};
-      const incoming = {};
-      Component.SYNC_KEYS.forEach(k => { if (data[k] !== undefined) incoming[k] = data[k]; });
-      this.__applying = true;
-      this.__raw(incoming, () => {
-        this.__applying = false;
-        this.__ready = true;
-        this.__lastSaved = this.__snap(this.state);
-      });
-    }, (e) => console.error('Sync error:', e));
+    const DOCS = Component.SYNC_DOCS;
+    const db = firebase.firestore();
+    Object.keys(DOCS).forEach(name => {
+      const d = this.__sync[name];
+      if (d.unsub) return;
+      d.ref = db.collection('households').doc(name);
+      d.unsub = d.ref.onSnapshot((docSnap) => {
+        if (!docSnap.exists) {
+          /* First run against an empty project: seed the document from the
+             current (empty) state. If this fires for households/private on an
+             existing installation, the data move has not been done yet. */
+          console.warn('households/' + name + ' does not exist yet; it will be created empty.');
+          d.ready = true;
+          d.lastSaved = null;
+          this.__push();
+          return;
+        }
+        const data = docSnap.data() || {};
+        const incoming = {};
+        DOCS[name].forEach(k => { if (data[k] !== undefined) incoming[k] = data[k]; });
+        this.__applying++;
+        this.__raw(incoming, () => {
+          this.__applying--;
+          d.ready = true;
+          d.lastSaved = this.__snap(name, this.state);
+        });
+      }, (e) => console.error('Sync error (households/' + name + '):', e));
+    });
   }
 
   __disconnect(){
-    if (this.__unsub) { this.__unsub(); this.__unsub = null; }
-    this.__doc = null; this.__ready = false; this.__lastSaved = null;
-    clearTimeout(this.__timer);
+    Object.keys(this.__sync || {}).forEach(name => {
+      const d = this.__sync[name];
+      if (d.unsub) { d.unsub(); d.unsub = null; }
+      d.ref = null; d.ready = false; d.lastSaved = null;
+      clearTimeout(d.timer);
+    });
   }
-
-  /* invoked from the design's own lifecycle hooks, see below */
 
   signOut = () => { firebase.auth().signOut(); };
-
-  /* amount in effect for a given month index (y*12+m) */
-  amountForMonth(t, target){
-    if (!t) return 0;
-    if (Array.isArray(t.amounts) && t.amounts.length){
-      const applicable = t.amounts.filter(a => a.from <= target);
-      if (applicable.length) return applicable.reduce((best,a)=> a.from > best.from ? a : best).amount;
-    }
-    return t.amount;
-  }
   occasionIconFor(type){
     return {birthday:'🎂', anniversary:'💍', celebration:'🎉', other:'📌'}[type] || '📌';
   }
