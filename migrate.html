@@ -193,6 +193,31 @@ $('copy').onclick = async () => {
 };
 
 /* ---------- 3. 검증 ---------- */
+/* 칸(키)의 저장 순서는 의미가 없으므로, 재귀적으로 정렬한 뒤 비교한다.
+   JSON.stringify 는 칸 순서가 다르면 내용이 같아도 다르다고 판정한다. */
+const canon = (v) => {
+  if (Array.isArray(v)) return v.map(canon);
+  if (v && typeof v === 'object') {
+    const o = {};
+    Object.keys(v).sort().forEach(k => { o[k] = canon(v[k]); });
+    return o;
+  }
+  return v;
+};
+const cj = (v) => JSON.stringify(canon(v));
+
+/* 값은 노출하지 않고 '모양'만 설명한다 (비밀번호 보호) */
+const shape = (v) => {
+  if (v === undefined) return '없음';
+  if (v === null) return 'null';
+  if (typeof v === 'string') return '문자열(' + v.length + '자)';
+  if (typeof v === 'number') return '숫자(' + v + ')';
+  if (typeof v === 'boolean') return '참거짓(' + v + ')';
+  if (Array.isArray(v)) return '배열(' + v.length + '개)';
+  return '객체(' + Object.keys(v).length + '칸)';
+};
+const SHOWABLE = { id:1, service:1 };   /* 이 두 칸만 실제 값을 표시 */
+
 $('verify').onclick = async () => {
   const btn = $('verify'); btn.disabled = true; say('out3','비교 중…');
   try {
@@ -201,16 +226,40 @@ $('verify').onclick = async () => {
     const b = (p.exists && Array.isArray(p.data().accounts)) ? p.data().accounts : [];
     const lines = [];
     let ok = a.length === b.length;
+    let orderNoted = false;
     lines.push((ok?'OK  ':'불일치 ') + '항목 수: main ' + a.length + ' / private ' + b.length);
+
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
-      const same = JSON.stringify(a[i]) === JSON.stringify(b[i]);
+      const same    = cj(a[i]) === cj(b[i]);
+      const rawSame = JSON.stringify(a[i]) === JSON.stringify(b[i]);
       if (!same) ok = false;
-      lines.push((same?'OK  ':'불일치 ') + (i+1) + '. ' +
-                 ((a[i]&&a[i].service) || (b[i]&&b[i].service) || '(이름 없음)'));
+      const nameA = (a[i] && a[i].service) || '(없음)';
+      const nameB = (b[i] && b[i].service) || '(없음)';
+      let head = (same ? 'OK  ' : '불일치 ') + (i+1) + '. ' + nameA;
+      if (nameA !== nameB)        head += '   <- private 쪽은 "' + nameB + '" (배열 순서 어긋남)';
+      else if (same && !rawSame) { head += '   (내용 같음 / 칸 순서만 다름)'; orderNoted = true; }
+      lines.push(head);
+
+      if (!same) {   /* 어느 칸이 왜 다른지 짚어준다 */
+        const keys = Array.from(new Set(
+          Object.keys(a[i] || {}).concat(Object.keys(b[i] || {}))
+        )).sort();
+        keys.forEach(k => {
+          const va = a[i] ? a[i][k] : undefined;
+          const vb = b[i] ? b[i][k] : undefined;
+          if (cj(va) === cj(vb)) return;
+          let d = '      · ' + k + ' : main=' + shape(va) + ' / private=' + shape(vb);
+          if (SHOWABLE[k]) d += '   [' + String(va) + ' vs ' + String(vb) + ']';
+          lines.push(d);
+        });
+      }
     }
+
     say('out3','<pre>'+esc(lines.join('\n'))+'</pre>' + (ok
-      ? '<div class="ok" style="margin-top:8px">두 문서의 accounts 가 완전히 동일합니다.</div>'
-      : '<div class="bad" style="margin-top:8px">일치하지 않습니다. 4단계로 넘어가지 마세요.</div>'));
+      ? '<div class="ok" style="margin-top:8px">두 문서의 accounts 내용이 완전히 동일합니다.' +
+        (orderNoted ? ' (칸 순서만 달랐고 내용은 같습니다 — 저장소가 칸을 정렬해 보관하기 때문이며 앱 동작에는 영향이 없습니다.)' : '') +
+        '</div>'
+      : '<div class="bad" style="margin-top:8px">일치하지 않습니다. 다음 단계로 넘어가지 마세요. 위의 · 줄을 지훈에게 보여주세요.</div>'));
     if (ok) { done('c3'); enable('c4'); } else { btn.disabled = false; }
   } catch (e) {
     say('out3','<span class="bad">'+esc(e.message)+'</span>'); btn.disabled = false;
