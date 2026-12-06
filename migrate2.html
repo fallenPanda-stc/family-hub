@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Family Hub — 영역별 문서 분리</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:oklch(96% 0.02 70);font-family:'Nunito',sans-serif;color:oklch(28% 0.03 50);
+       padding:24px 16px 60px;line-height:1.5}
+  .wrap{max-width:720px;margin:0 auto}
+  h1{font-size:22px;margin-bottom:4px}
+  .sub{color:oklch(50% 0.02 50);font-size:14px;margin-bottom:22px}
+  .card{background:oklch(99% 0.008 70);border:1px solid oklch(90% 0.02 70);border-radius:16px;
+        padding:20px;margin-bottom:16px}
+  .card.done{border-color:oklch(78% 0.10 145)}
+  .card.off{opacity:.45;pointer-events:none}
+  .step{display:flex;align-items:center;gap:9px;font-weight:800;font-size:15px;margin-bottom:6px}
+  .num{width:24px;height:24px;border-radius:50%;background:oklch(92% 0.02 70);
+       display:flex;align-items:center;justify-content:center;font-size:12px;flex:none}
+  .card.done .num{background:oklch(80% 0.12 145);color:#fff}
+  .desc{font-size:13.5px;color:oklch(48% 0.02 50);margin-bottom:12px}
+  button{padding:10px 18px;border:none;border-radius:9px;font-family:inherit;font-weight:700;
+         font-size:14px;cursor:pointer;background:oklch(64% 0.15 45);color:#fff}
+  button.danger{background:oklch(55% 0.18 25)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  input{width:100%;padding:10px 12px;border:1px solid oklch(88% 0.02 70);border-radius:9px;
+        font-family:inherit;font-size:15px;margin-bottom:10px;background:#fff}
+  pre{background:oklch(95% 0.012 70);border-radius:9px;padding:12px;font-size:12px;
+      overflow-x:auto;margin-top:10px;white-space:pre-wrap;word-break:break-word}
+  .ok{color:oklch(45% 0.13 145);font-weight:700}
+  .bad{color:oklch(48% 0.17 25);font-weight:700}
+  .warn{background:oklch(95% 0.045 85);border:1px solid oklch(85% 0.08 85);border-radius:10px;
+        padding:11px 13px;font-size:13px;margin-top:12px}
+  .row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Family Hub — 영역별 문서 분리</h1>
+  <div class="sub">households/main 을 calendar · budget · todos 세 문서로 나눕니다. 위에서부터 순서대로 진행하세요.</div>
+
+  <div class="card" id="c0">
+    <div class="step"><span class="num">0</span>로그인</div>
+    <div class="desc">지훈 또는 유림 계정으로 로그인하세요.</div>
+    <div id="authArea">
+      <input id="em" type="email" placeholder="이메일" autocomplete="email">
+      <input id="pw" type="password" placeholder="비밀번호" autocomplete="current-password">
+      <button id="login">로그인</button>
+      <div id="authMsg" style="margin-top:10px;font-size:13px"></div>
+    </div>
+  </div>
+
+  <div class="card off" id="c1">
+    <div class="step"><span class="num">1</span>백업</div>
+    <div class="desc">households 아래 모든 문서를 JSON 한 파일로 내려받습니다. 이 단계를 마쳐야 다음으로 넘어갑니다.</div>
+    <button id="backup">현재 데이터 읽고 백업 받기</button>
+    <div id="out1"></div>
+  </div>
+
+  <div class="card off" id="c2">
+    <div class="step"><span class="num">2</span>세 문서로 쪼개기</div>
+    <div class="desc">
+      main 의 events → calendar, transactions·categories → budget, todos → todos 로 복사합니다.
+      main 은 아직 건드리지 않습니다.
+    </div>
+    <button id="split">쪼개기</button>
+    <div id="out2"></div>
+  </div>
+
+  <div class="card off" id="c3">
+    <div class="step"><span class="num">3</span>검증</div>
+    <div class="desc">main 과 새 문서 세 개를 다시 읽어 항목 하나하나를 대조합니다.</div>
+    <button id="verify">검증하기</button>
+    <div id="out3"></div>
+  </div>
+
+  <div class="card off" id="c4">
+    <div class="step"><span class="num">4</span>main 삭제</div>
+    <div class="desc">
+      <b>새 index.html 을 배포하고, 앱에서 캘린더·예산·계정이 정상인지 확인한 뒤에</b> 누르세요.
+      되돌릴 수 없습니다 (백업 파일로만 복구 가능).
+    </div>
+    <div class="warn">
+      순서를 지키세요 — 배포 전에 지우면 앱이 데이터를 읽지 못합니다.
+      배포·확인이 끝나지 않았다면 이 창을 닫고 나중에 다시 여세요.
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label style="font-size:13px;display:flex;align-items:center;gap:7px">
+        <input type="checkbox" id="confirmDel" style="width:auto;margin:0">
+        배포와 확인을 마쳤습니다
+      </label>
+      <button id="del" class="danger" disabled>households/main 삭제</button>
+    </div>
+    <div id="out4"></div>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+<script>
+firebase.initializeApp({
+  apiKey: "AIzaSyAG__3I_UfExpHiVAsf2ev9CY3flmmlnbQ",
+  authDomain: "haribo-82b77.firebaseapp.com",
+  projectId: "haribo-82b77",
+  storageBucket: "haribo-82b77.firebasestorage.app",
+  messagingSenderId: "437120438002",
+  appId: "1:437120438002:web:52c2746b6553fafbe24a6b"
+});
+const auth = firebase.auth(), db = firebase.firestore();
+const ref = name => db.collection('households').doc(name);
+
+/* main 의 어느 칸이 어느 문서로 가는지. 앱의 SYNC_DOCS 와 같아야 합니다. */
+const PLAN = {
+  calendar: ['events'],
+  budget:   ['transactions', 'categories'],
+  todos:    ['todos'],
+};
+
+const $ = id => document.getElementById(id);
+const enable = (id, on=true) => $(id).classList.toggle('off', !on);
+const done   = id => $(id).classList.add('done');
+const say    = (id, html) => { $(id).innerHTML = html; };
+const esc    = s => String(s).replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
+
+let mainData = null;
+
+/* ---------- 비교 도구 ----------
+   Firestore 는 칸을 이름순으로 정렬해 보관하므로, 저장 전후로 칸 순서가
+   달라질 수 있습니다. JSON.stringify 를 그대로 쓰면 내용이 같아도 다르다고
+   판정하므로, 재귀적으로 정렬한 뒤 비교합니다. */
+const canon = (v) => {
+  if (Array.isArray(v)) return v.map(canon);
+  if (v && typeof v === 'object') {
+    const o = {};
+    Object.keys(v).sort().forEach(k => { o[k] = canon(v[k]); });
+    return o;
+  }
+  return v;
+};
+const cj = (v) => JSON.stringify(canon(v));
+
+/* 값은 노출하지 않고 '모양'만 설명합니다 (비밀번호 보호) */
+const shape = (v) => {
+  if (v === undefined) return '없음';
+  if (v === null) return 'null';
+  if (typeof v === 'string') return '문자열(' + v.length + '자)';
+  if (typeof v === 'number') return '숫자(' + v + ')';
+  if (typeof v === 'boolean') return '참거짓(' + v + ')';
+  if (Array.isArray(v)) return '배열(' + v.length + '개)';
+  return '객체(' + Object.keys(v).length + '칸)';
+};
+const SHOWABLE = { id:1, title:1, desc:1, name:1, service:1 };
+const labelOf = (x) => (x && (x.title || x.desc || x.name || x.service)) || '(이름 없음)';
+
+/* ---------- 0. 로그인 ---------- */
+$('login').onclick = () => {
+  const btn = $('login'); btn.disabled = true; say('authMsg','로그인 중…');
+  auth.signInWithEmailAndPassword($('em').value.trim(), $('pw').value)
+    .catch(e => { btn.disabled = false; say('authMsg','<span class="bad">'+esc(e.message)+'</span>'); });
+};
+auth.onAuthStateChanged(u => {
+  if (!u) return;
+  $('authArea').innerHTML =
+    '<div style="font-size:13.5px">로그인됨: <b>'+esc(u.email)+'</b></div>';
+  done('c0'); enable('c1');
+});
+
+/* ---------- 1. 백업 ---------- */
+$('backup').onclick = async () => {
+  const btn = $('backup'); btn.disabled = true; say('out1','읽는 중…');
+  try {
+    const names = ['main', 'private', 'calendar', 'budget', 'todos'];
+    const snaps = await Promise.all(names.map(n => ref(n).get()));
+    const bundle = {};
+    const lines = [];
+    names.forEach((n, i) => {
+      if (!snaps[i].exists) { lines.push(n + ': (없음)'); return; }
+      bundle[n] = snaps[i].data();
+      const counts = Object.keys(bundle[n]).map(k => {
+        const v = bundle[n][k];
+        return '    ' + k + ': ' + (Array.isArray(v) ? v.length + '개' : JSON.stringify(v));
+      }).join('\n');
+      lines.push(n + ':\n' + counts);
+    });
+
+    if (!bundle.main) {
+      say('out1','<span class="bad">households/main 이 없습니다. 이미 옮겼을 수 있습니다.</span>');
+      btn.disabled = false; return;
+    }
+    mainData = bundle.main;
+
+    const stamp = new Date().toISOString().replace(/[:.]/g,'-').slice(0,19);
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], {type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'households-all-backup-' + stamp + '.json';
+    a.click(); URL.revokeObjectURL(a.href);
+
+    const plan = Object.keys(PLAN).map(doc =>
+      '    ' + doc + ' ← ' + PLAN[doc].map(k =>
+        k + '(' + (Array.isArray(mainData[k]) ? mainData[k].length + '개' : '없음') + ')'
+      ).join(', ')
+    ).join('\n');
+
+    say('out1','<span class="ok">백업 파일을 내려받았습니다.</span><pre>'+esc(lines.join('\n'))+
+        '\n\n옮길 계획:\n'+esc(plan)+'</pre>');
+    /* 검증(3)은 읽기만 하므로 쪼개기를 다시 하지 않아도 바로 열어 둡니다. */
+    done('c1'); enable('c2'); enable('c3');
+  } catch (e) {
+    say('out1','<span class="bad">'+esc(e.message)+'</span>'); btn.disabled = false;
+  }
+};
+
+/* ---------- 2. 쪼개기 ---------- */
+$('split').onclick = async () => {
+  const btn = $('split'); btn.disabled = true; say('out2','확인 중…');
+  try {
+    const targets = Object.keys(PLAN);
+    const cur = await Promise.all(targets.map(n => ref(n).get()));
+
+    /* 이미 다른 내용이 들어 있으면 덮어쓰지 않습니다. */
+    for (let i = 0; i < targets.length; i++) {
+      const name = targets[i];
+      if (!cur[i].exists) continue;
+      const existing = cur[i].data() || {};
+      const wanted = {};
+      PLAN[name].forEach(k => { if (mainData[k] !== undefined) wanted[k] = mainData[k]; });
+      const sameSoFar = PLAN[name].every(k => cj(existing[k]) === cj(wanted[k]));
+      const hasContent = PLAN[name].some(k => Array.isArray(existing[k]) && existing[k].length);
+      if (hasContent && !sameSoFar) {
+        say('out2','<span class="bad">households/' + esc(name) +
+            ' 에 이미 다른 데이터가 있습니다.</span>' +
+            '<div class="warn">덮어쓰지 않았습니다. 콘솔에서 그 문서를 직접 확인한 뒤 다시 시도하세요.</div>');
+        btn.disabled = false; return;
+      }
+    }
+
+    const summary = [];
+    for (const name of targets) {
+      const payload = {};
+      PLAN[name].forEach(k => { payload[k] = mainData[k] !== undefined ? mainData[k] : []; });
+      payload.updatedAt = new Date().toISOString();
+      payload.updatedBy = (auth.currentUser || {}).email || '';
+      await ref(name).set(payload);
+      summary.push('  households/' + name + ' ← ' +
+        PLAN[name].map(k => k + ' ' + (Array.isArray(payload[k]) ? payload[k].length : 0) + '개').join(', '));
+    }
+
+    say('out2','<span class="ok">세 문서를 만들었습니다.</span><pre>'+esc(summary.join('\n'))+'</pre>' +
+        '<div class="warn">이제 지훈에게 알려주세요. 배포가 끝날 때까지 <b>앱에서 아무것도 수정하지 마세요</b> — ' +
+        '지금 수정하면 main 에만 들어가서 새 문서와 어긋납니다.</div>');
+    done('c2'); enable('c3');
+  } catch (e) {
+    say('out2','<span class="bad">'+esc(e.message)+'</span>'); btn.disabled = false;
+  }
+};
+
+/* ---------- 3. 검증 ---------- */
+$('verify').onclick = async () => {
+  const btn = $('verify'); btn.disabled = true; say('out3','비교 중…');
+  try {
+    const targets = Object.keys(PLAN);
+    const [m, ...rest] = await Promise.all([ref('main').get(), ...targets.map(n => ref(n).get())]);
+    if (!m.exists) {
+      say('out3','<span class="bad">households/main 이 없습니다.</span>'); btn.disabled = false; return;
+    }
+    const mainNow = m.data() || {};
+    const lines = [];
+    let ok = true, orderNoted = false;
+
+    targets.forEach((name, i) => {
+      const got = rest[i].exists ? (rest[i].data() || {}) : null;
+      lines.push('── households/' + name);
+      if (!got) { ok = false; lines.push('   불일치 문서가 없음'); return; }
+
+      PLAN[name].forEach(key => {
+        const A = Array.isArray(mainNow[key]) ? mainNow[key] : [];
+        const B = Array.isArray(got[key])     ? got[key]     : [];
+        let keyOk = A.length === B.length;
+        if (!keyOk) ok = false;
+        lines.push('   ' + (keyOk ? 'OK  ' : '불일치 ') + key + ': main ' + A.length + ' / ' + name + ' ' + B.length);
+
+        for (let j = 0; j < Math.max(A.length, B.length); j++) {
+          const same = cj(A[j]) === cj(B[j]);
+          const rawSame = JSON.stringify(A[j]) === JSON.stringify(B[j]);
+          if (!same) { ok = false; }
+          else if (!rawSame) { orderNoted = true; continue; }
+          else continue;
+          lines.push('      불일치 ' + (j+1) + '. ' + labelOf(A[j] || B[j]));
+          const keys = Array.from(new Set(
+            Object.keys(A[j] || {}).concat(Object.keys(B[j] || {}))
+          )).sort();
+          keys.forEach(k => {
+            const va = A[j] ? A[j][k] : undefined;
+            const vb = B[j] ? B[j][k] : undefined;
+            if (cj(va) === cj(vb)) return;
+            let d = '         · ' + k + ' : main=' + shape(va) + ' / ' + name + '=' + shape(vb);
+            if (SHOWABLE[k]) d += '   [' + String(va) + ' vs ' + String(vb) + ']';
+            lines.push(d);
+          });
+        }
+      });
+    });
+
+    say('out3','<pre>'+esc(lines.join('\n'))+'</pre>' + (ok
+      ? '<div class="ok" style="margin-top:8px">세 문서 모두 main 과 내용이 완전히 같습니다.' +
+        (orderNoted ? ' (일부 항목은 칸 순서만 다릅니다 — 저장소가 칸을 정렬해 보관하기 때문이며 내용은 동일합니다.)' : '') +
+        '</div>'
+      : '<div class="bad" style="margin-top:8px">일치하지 않습니다. 다음 단계로 넘어가지 마세요. 위의 불일치 줄을 지훈에게 보여주세요.</div>'));
+    if (ok) { done('c3'); enable('c4'); } else { btn.disabled = false; }
+  } catch (e) {
+    say('out3','<span class="bad">'+esc(e.message)+'</span>'); btn.disabled = false;
+  }
+};
+
+/* ---------- 4. main 삭제 ---------- */
+$('confirmDel').onchange = e => { $('del').disabled = !e.target.checked; };
+$('del').onclick = async () => {
+  if (!confirm('households/main 문서를 통째로 삭제합니다. 되돌릴 수 없습니다. 계속할까요?')) return;
+  const btn = $('del'); btn.disabled = true; say('out4','삭제 중…');
+  try {
+    await ref('main').delete();
+    const after = await ref('main').get();
+    say('out4', !after.exists
+      ? '<span class="ok">삭제 완료. households/main 이 더 이상 없습니다.</span>' +
+        '<div style="font-size:13px;margin-top:8px">이제 보안 규칙에서 main 블록을 지우고, 이 migrate2.html 파일도 저장소에서 지우세요.</div>'
+      : '<span class="bad">아직 남아 있습니다. 콘솔에서 확인하세요.</span>');
+    if (!after.exists) done('c4');
+  } catch (e) {
+    say('out4','<span class="bad">'+esc(e.message)+'</span>'); btn.disabled = false;
+  }
+};
+</script>
+</body>
+</html>
