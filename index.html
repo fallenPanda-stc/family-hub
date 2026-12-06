@@ -127,6 +127,8 @@ if ('serviceWorker' in navigator) {
   #net-status.off .dot{background:oklch(62% 0.16 45)}
   #net-status.sync{background:oklch(96% 0.012 70);color:oklch(42% 0.02 50);border:1px solid oklch(88% 0.02 70)}
   #net-status.sync .dot{background:oklch(66% 0.12 240);animation:netPulse 1.2s ease-in-out infinite}
+  /* ?netdebug=1 — the readout is long, so let it wrap */
+  #net-status.dbg{white-space:normal;max-width:calc(100vw - 20px);font-size:11px;font-weight:600;border-radius:12px;line-height:1.45}
   @keyframes netPulse{0%,100%{opacity:1}50%{opacity:.3}}
 
   /* ---------- sign-in gate ---------- */
@@ -1171,7 +1173,9 @@ class Component extends DCLogic {
       /* includeMetadataChanges so the status bar learns the moment a write
          leaves the local queue; without it the snapshot only fires on data. */
       d.unsub = d.ref.onSnapshot({ includeMetadataChanges: true }, (docSnap) => {
-        d.pending = !!(docSnap.metadata && docSnap.metadata.hasPendingWrites);
+        const meta = docSnap.metadata || {};
+        d.pending   = !!meta.hasPendingWrites;
+        d.fromCache = !!meta.fromCache;
         this.__paintNetStatus();
 
         if (!docSnap.exists) {
@@ -1209,9 +1213,10 @@ class Component extends DCLogic {
     Object.keys(this.__sync || {}).forEach(name => {
       const d = this.__sync[name];
       if (d.unsub) { d.unsub(); d.unsub = null; }
-      d.ref = null; d.ready = false; d.lastSaved = null; d.pending = false;
+      d.ref = null; d.ready = false; d.lastSaved = null; d.pending = false; d.fromCache = false;
       clearTimeout(d.timer);
     });
+    clearTimeout(this.__cacheTimer); this.__cacheTimer = null; this.__cacheHeld = false;
     this.__paintNetStatus();
   }
 
@@ -1228,6 +1233,11 @@ class Component extends DCLogic {
     bar.innerHTML = '<span class="dot"></span><span class="txt"></span>';
     document.body.appendChild(bar);
     this.__netBar = bar;
+    /* ?netdebug=1 turns the bar into a readout of the raw signals. A phone has
+       no console, so this is the only way to see what the device actually
+       reports when the bar behaves differently there than on a desktop. */
+    this.__netDebug = (typeof location !== 'undefined')
+                   && String(location.search).indexOf('netdebug') !== -1;
     const paint = () => this.__paintNetStatus();
     window.addEventListener('online', paint);
     window.addEventListener('offline', paint);
@@ -1237,9 +1247,53 @@ class Component extends DCLogic {
   __paintNetStatus(){
     const bar = this.__netBar;
     if (!bar) return;
-    const offline = (typeof navigator !== 'undefined') && navigator.onLine === false;
-    const sync = this.__sync || {};
-    const pending = Object.keys(sync).some(n => sync[n].pending);
+    const sync  = this.__sync || {};
+    const names = Object.keys(sync);
+    const pending = names.some(n => sync[n].pending);
+
+    /* Two signals, because neither is enough alone.
+
+       navigator.onLine only reports whether the device has a network
+       interface at all. It stays true on a wifi network with no internet,
+       and on some Android builds it stays true even in airplane mode — which
+       is exactly how this bar first failed to appear on a real phone.
+
+       Firestore's own metadata.fromCache says the snapshot came from the
+       local copy because the server could not be reached. That is the thing
+       a person actually cares about, and it catches the cases onLine misses.
+       Its drawback is the mirror image: the first snapshot of a perfectly
+       healthy start also comes from the cache, so believing it immediately
+       would flash the bar on every load. It is therefore held briefly before
+       being trusted, while onLine saying offline is trusted at once. */
+    const navOff = (typeof navigator !== 'undefined') && navigator.onLine === false;
+    const ready  = names.filter(n => sync[n].ready);
+    const cached = ready.length > 0 && ready.every(n => sync[n].fromCache);
+
+    if (cached) {
+      if (!this.__cacheTimer && !this.__cacheHeld) {
+        this.__cacheTimer = setTimeout(() => {
+          this.__cacheTimer = null;
+          this.__cacheHeld = true;
+          this.__paintNetStatus();
+        }, 1500);
+      }
+    } else {
+      clearTimeout(this.__cacheTimer);
+      this.__cacheTimer = null;
+      this.__cacheHeld = false;
+    }
+    const offline = navOff || this.__cacheHeld === true;
+
+    if (this.__netDebug) {
+      bar.querySelector('.txt').textContent =
+        'onLine=' + String(typeof navigator !== 'undefined' && navigator.onLine) +
+        ' | cache ' + names.map(n =>
+            n.slice(0, 3) + (sync[n].ready ? (sync[n].fromCache ? '=Y' : '=n') : '=-')).join(' ') +
+        ' | pend=' + (pending ? 'Y' : 'n') +
+        ' | 판정: ' + (offline ? '오프라인' : '온라인');
+      bar.className = 'show dbg ' + (offline ? 'off' : 'sync');
+      return;
+    }
 
     let tone = '', text = '';
     if (offline) {
